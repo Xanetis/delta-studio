@@ -252,6 +252,37 @@ int ysWindowsInputSystem::ProcessInputMessage(HRAWINPUT lparam) {
             device = AddDevice(raw);
         }
     }
+    else {
+        // Injected input (SendInput: AutoHotkey, macro pads, UI automation) has no
+        // device handle. Give it its own virtual device (handle NULL) instead of
+        // dropping it; it is registered with the aggregators like any other.
+        const ysInputDevice::InputDeviceType type = TranslateType(raw->header.dwType);
+        if (type == ysInputDevice::InputDeviceType::KEYBOARD
+            || type == ysInputDevice::InputDeviceType::MOUSE)
+        {
+            const int n = m_inputDeviceArray.GetNumObjects();
+            for (int i = 0; i < n; ++i) {
+                ysWindowsInputDevice *candidate =
+                    static_cast<ysWindowsInputDevice *>(m_inputDeviceArray.Get(i));
+                if (candidate->GetType() == type
+                    && candidate->m_deviceHandle == NULL
+                    && candidate->IsConnected())
+                {
+                    device = candidate;
+                    break;
+                }
+            }
+
+            if (device == nullptr) {
+                ysWindowsInputDevice *virtualDevice =
+                    static_cast<ysWindowsInputDevice *>(CreateDevice(type, -1));
+                virtualDevice->SetGeneric(false);
+                virtualDevice->SetConnected(true);
+                strcpy_s(virtualDevice->m_systemName, 256, "injected");
+                device = virtualDevice;
+            }
+        }
+    }
 
     if (device != nullptr) {
         if (raw->header.dwType == RIM_TYPEKEYBOARD) {
